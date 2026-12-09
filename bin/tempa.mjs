@@ -13752,7 +13752,7 @@ function credentialsFromTokens(ctx, tokens, base) {
 import { join as join4 } from "node:path";
 
 // src/version.ts
-var VERSION = true ? "0.1.10" : "0.0.0-dev";
+var VERSION = true ? "0.1.11" : "0.0.0-dev";
 
 // src/cli-version.ts
 var CLI_VERSION_HEADER = "x-tempa-cli-version";
@@ -15126,6 +15126,13 @@ function discoveryCachePath(ctx, endpoint) {
   const id = createHash2("sha256").update(endpoint).digest("hex").slice(0, 16);
   return join9(ctx.tempaHome, "cache", "discovery", `${id}.json`);
 }
+function cacheDiscovery(ctx, endpoint, document) {
+  writeJsonAtomic(
+    discoveryCachePath(ctx, endpoint),
+    { endpoint, fetched_at: new Date(ctx.now()).toISOString(), document },
+    { dirMode: 448 }
+  );
+}
 function cachedDiscovery(ctx, endpoint) {
   for (const path of [discoveryCachePath(ctx, endpoint), discoveryCachePath(ctx)]) {
     const cached2 = readJsonLenient(path);
@@ -15139,11 +15146,7 @@ async function getDiscovery(ctx, endpoint, options = {}) {
   if (cached2 && !options.refresh && age >= 0 && age < DISCOVERY_MAX_AGE_MS) return cached2.document;
   try {
     const document = await fetchDiscovery(ctx, endpoint, options.timeoutMs);
-    writeJsonAtomic(
-      discoveryCachePath(ctx, endpoint),
-      { endpoint, fetched_at: new Date(ctx.now()).toISOString(), document },
-      { dirMode: 448 }
-    );
+    cacheDiscovery(ctx, endpoint, document);
     return document;
   } catch (err2) {
     if (cached2) return cached2.document;
@@ -15735,6 +15738,13 @@ async function verifyWithRotation(ctx, endpoint, profile2, timeoutMs) {
   verifyProfile(profile2, [key]);
   pinKeys(ctx, endpoint, [key]);
 }
+async function ensureDiscoveryCached(ctx, endpoint, timeoutMs) {
+  if (cachedDiscovery(ctx, endpoint)) return;
+  try {
+    await getDiscovery(ctx, endpoint, { timeoutMs });
+  } catch {
+  }
+}
 function checkBinding(profile2, tenant, repo) {
   if (profile2.tenant.id !== tenant)
     throw new SignatureError(`The profile is signed for tenant ${profile2.tenant.id}, not ${tenant}`);
@@ -15767,6 +15777,7 @@ async function fetchProfile(ctx, endpoint, repo, timeoutMs, tenant, rootOnly = f
     throw new SignatureError("The control plane returned something that is not a profile");
   }
   await verifyWithRotation(ctx, endpoint, profile2, timeoutMs);
+  await ensureDiscoveryCached(ctx, endpoint, timeoutMs);
   checkBinding(profile2, tenantOf(creds), repo);
   if (isExpired(ctx, profile2))
     throw new SignatureError(`The control plane sent an expired profile (${profile2.expires_at})`);
@@ -16075,7 +16086,7 @@ var copilot = copilotCommand();
 // src/doctor.ts
 import { execFile as execFile3 } from "node:child_process";
 import { existsSync as existsSync13, readFileSync as readFileSync20 } from "node:fs";
-import { join as join39 } from "node:path";
+import { extname, join as join39 } from "node:path";
 
 // src/antigravity-surfaces.ts
 import { existsSync as existsSync12, readFileSync as readFileSync18 } from "node:fs";
@@ -16631,7 +16642,7 @@ var COPILOT_TOOLS = {
     "read_agent",
     "list_agents"
   ],
-  // Recorded: `tempa-second-brain__list_collections`, `tempa-work_item`.
+  // Recorded: `tempa-company-docs__list_collections`, `tempa-work_item`.
   mcpNaming: "server-tool",
   commandKeys: ["command"],
   claudeCodeNames: {
@@ -16684,7 +16695,7 @@ var ANTIGRAVITY_TOOLS = {
   unverified: ["sed_file", "notebook_edit", "browser_subagent"],
   sessionTools: ["command_status", "wait", "wait_5_seconds", "finish", "ask_question", "list_permissions"],
   // Recorded on 1.5.2: every MCP tool is called through `call_mcp_tool` with `ServerName`
-  // (`tempa_tempa`), `ToolName` (`second-brain__list_collections`, unsanitised) and `Arguments`, see
+  // (`tempa_tempa`), `ToolName` (`company-docs__list_collections`, unsanitised) and `Arguments`, see
   // `antigravityMcpCall`. The three name forms below are still read, never one of Antigravity's own tools.
   mcpNaming: "antigravity",
   // run_command's arguments are PascalCase (`CommandLine`, `Cwd`).
@@ -19097,7 +19108,9 @@ async function flush(ctx, options = {}) {
 function configureClaude(ctx, profile2) {
   const creds = loadCredentials(ctx);
   const otelEndpoint = cachedDiscovery(ctx, resolveEndpoint(ctx).endpoint)?.document.otel_endpoint;
-  if (!creds || !otelEndpoint) return void 0;
+  if (!creds) return void 0;
+  if (!otelEndpoint)
+    return "Tempa could not configure telemetry yet: the control plane's discovery document is not cached; run 'tempa sync' again";
   try {
     applyClaudeSettings(ctx, {
       otelEndpoint,
@@ -21325,11 +21338,11 @@ var Language = class _Language {
   /**
    * Get the node type id for a node type name.
    */
-  idForNodeType(type, named) {
+  idForNodeType(type, named2) {
     const typeLength = C.lengthBytesUTF8(type);
     const typeAddress = C._malloc(typeLength + 1);
     C.stringToUTF8(type, typeAddress, typeLength + 1);
-    const result = C._ts_language_symbol_for_name(this[0], typeAddress, typeLength, named ? 1 : 0);
+    const result = C._ts_language_symbol_for_name(this[0], typeAddress, typeLength, named2 ? 1 : 0);
     C._free(typeAddress);
     return result || null;
   }
@@ -24147,12 +24160,12 @@ function wordValue(node2, original) {
         i2++;
       } else out2 += c;
     } else if (c === "'") {
-      const close = original.indexOf("'", i2 + 1);
+      const close = closing(original, i2 + 1, end);
       out2 += original.slice(i2 + 1, close);
       i2 = close;
     } else if (c === "$" && next === "'") {
-      const close = original.indexOf("'", i2 + 2);
-      out2 += `$${original.slice(i2 + 2, close).replace(/\\(.)/g, "$1")}`;
+      const close = closing(original, i2 + 2, end);
+      out2 += `$${original.slice(i2 + 2, close).replace(/\\(.)/gs, "$1")}`;
       i2 = close;
     } else if (c === '"') inDouble = true;
     else if (c === "\\" && i2 + 1 < end) {
@@ -24162,6 +24175,10 @@ function wordValue(node2, original) {
     i2++;
   }
   return out2;
+}
+function closing(original, from, end) {
+  const close = original.indexOf("'", from);
+  return close < 0 ? end : close;
 }
 function commandWords(node2, original) {
   if (node2.type === "command") {
@@ -24210,6 +24227,49 @@ var movesCwd = (node2, statements, original) => containsCd(node2, original) || s
 function isLikelySubcommand(executable2, word) {
   return SUBCOMMAND_EXECUTABLES.has(executable2) && !word.includes("/") && !word.includes(".");
 }
+var SplitPipeline = class {
+  constructor(before, elements2, target, redirects) {
+    this.before = before;
+    this.elements = elements2;
+    this.target = target;
+    this.redirects = redirects;
+  }
+  type = "split_pipeline";
+  isNamed = true;
+};
+var named = (n) => kids(n).filter((c) => c.isNamed && c.type !== "comment");
+function splitPipeline(node2) {
+  if (node2.type !== "pipeline") return null;
+  const elements2 = named(node2);
+  const first = elements2[0];
+  if (!first || first.type !== "redirected_statement") return null;
+  const body2 = first.childForFieldName("body");
+  if (!body2 || body2.type !== "list") return null;
+  const parts2 = kids(body2);
+  const right = parts2[parts2.length - 1];
+  const piped = right.type === "pipeline" ? named(right) : [right];
+  return new SplitPipeline(
+    parts2.slice(0, -1),
+    [...piped, ...elements2.slice(1)],
+    rightmost(right),
+    kids(first).filter((c) => REDIRECT_TYPES.has(c.type))
+  );
+}
+function listOperators(nodes) {
+  const operators = /* @__PURE__ */ new Set();
+  for (const n of nodes) {
+    const split = splitPipeline(n);
+    const body2 = n.type === "redirected_statement" ? n.childForFieldName("body") : null;
+    let inner = null;
+    if (n.type === "list") inner = kids(n);
+    else if (split) inner = split.before;
+    else if (body2 && body2.type === "list") inner = [body2];
+    else if (!n.isNamed) operators.add(n.type);
+    if (inner) for (const op of listOperators(inner)) operators.add(op);
+  }
+  return operators;
+}
+var isTildeWord = (n) => n.type === "unary_expression" && n.child(0)?.type === "~";
 function cutHeredocs(command, heredocs) {
   const lines = command.split("\n");
   const out2 = [];
@@ -24263,13 +24323,18 @@ var Parse = class {
   sequence(nodes, scope, topLevel = false) {
     const flat = [];
     const flatten = (n) => {
+      const split = splitPipeline(n);
       if (n.type === "list") kids(n).forEach(flatten);
-      else flat.push(n);
+      else if (split) {
+        split.before.forEach(flatten);
+        flat.push(split);
+      } else flat.push(n);
     };
     nodes.forEach(flatten);
     const statements = [];
     let conditional = false;
     flat.forEach((part, i2) => {
+      if (part.type === ";;") throw new ParseError("Command too complex for policy validation: ;;");
       if (!part.isNamed) {
         if (SEPARATORS.has(part.type)) conditional = part.type === "&&" || part.type === "||";
         return;
@@ -24286,11 +24351,17 @@ var Parse = class {
     return statements;
   }
   statementsOf(node2, scope) {
+    if (node2 instanceof SplitPipeline) {
+      const target = node2.target;
+      this.extraRedirects.set(target.id, [...node2.redirects, ...this.extraRedirects.get(target.id) ?? []]);
+      return [this.pipe(node2.elements, scope)];
+    }
+    if (splitPipeline(node2)) return this.sequence([node2], scope);
     switch (node2.type) {
       case "list":
         return this.sequence([node2], scope);
       case "pipeline":
-        return [this.pipeline(node2, scope)];
+        return [this.pipe(named(node2), scope)];
       case "negated_command": {
         const statements = kids(node2).filter((c) => c.isNamed).flatMap((c) => this.statementsOf(c, scope));
         return statements.length === 1 ? statements : [group(statements)];
@@ -24305,6 +24376,7 @@ var Parse = class {
       case "compound_statement":
         return this.sequence(kids(node2).slice(1, -1), scope);
       case "for_statement":
+        if (node2.child(0)?.type === "select") throw new ParseError("Compound command not supported: select");
         return this.forStatements(node2, scope);
       case "while_statement":
       case "if_statement":
@@ -24331,8 +24403,7 @@ var Parse = class {
     }
     return [this.command(body2, scope, [...redirects, ...this.extraRedirects.get(node2.id) ?? []])];
   }
-  pipeline(node2, scope) {
-    const elements2 = kids(node2).filter((c) => c.isNamed && c.type !== "comment");
+  pipe(elements2, scope) {
     const commands = elements2.map((element) => {
       const statements = this.statementsOf(element, scope.subshell());
       return statements.length === 1 ? statements[0] : group(statements);
@@ -24436,7 +24507,8 @@ var Parse = class {
         return;
       }
       if (n.type === "raw_string") {
-        if (/\$[A-Za-z_{]/.test(n.text)) spans.push([n.startIndex, n.endIndex, null]);
+        const whole = n.startIndex === node2.startIndex && n.endIndex === node2.endIndex;
+        if (!whole && /\$[A-Za-z_{]/.test(n.text)) spans.push([n.startIndex, n.endIndex, null]);
         return;
       }
       kids(n).forEach(visit);
@@ -24452,8 +24524,14 @@ var Parse = class {
       return { value: null, expanded: false, subs };
     return { value: substituted, expanded: false, subs };
   }
+  /** A $(...), `...` or <(...) body: runs in a subshell. */
   substitution(node2, scope) {
-    return this.sequenceNode(this.sequence(kids(node2).slice(1, -1), scope.subshell()));
+    const body2 = kids(node2).slice(1, -1);
+    const operators = listOperators(body2);
+    if (node2.child(0)?.type !== "`" && (operators.has("&&") || operators.has("||") || operators.has("&"))) {
+      throw new ParseError("Command too complex for policy validation: &&, || or & in $(...) or <(...)");
+    }
+    return this.sequenceNode(this.sequence(body2, scope.subshell()));
   }
   command(node2, scope, given) {
     scope.spend();
@@ -24476,7 +24554,8 @@ var Parse = class {
       } else if (part.kind === "assignment") {
         const w = this.word(part.node, scope);
         subs.push(...w.subs);
-        assignments.push([w.value, w.expanded]);
+        const array2 = kids(part.node).some((c) => c.type === "array");
+        assignments.push([w.value, w.expanded || array2]);
       } else {
         const redirect = this.redirect(part.node, scope, subs, expanded);
         if (redirect) redirects.push(redirect);
@@ -24565,16 +24644,22 @@ var Parse = class {
       redirects,
       process_substitutions: subs,
       expanded_words: expanded,
-      test_paths: executable2 === "test" || executable2 === "[" ? fileTestOperands(remaining2) : [],
+      test_paths: testPaths(executable2, remaining2),
       location_unknown_after: executable2 === "cd" && (scope.inCompound || scope.env.has("HOME") || scope.env.has("CDPATH") || prefixNames.has("HOME") || prefixNames.has("CDPATH")),
       sensitive_assignment: [...prefixNames].some(isSensitiveVariable)
     });
   }
 };
+function testPaths(executable2, words2) {
+  if (executable2 === "[[")
+    return fileTestOperands(words2[words2.length - 1] === "]]" ? words2.slice(0, -1) : words2);
+  if (executable2 === "test" || executable2 === "[") return fileTestOperands(words2);
+  return [];
+}
 function rightmost(node2) {
   if (node2.type === "list" || node2.type === "pipeline" || node2.type === "negated_command") {
-    const named = kids(node2).filter((c) => c.isNamed && c.type !== "comment");
-    const last = named[named.length - 1];
+    const named2 = kids(node2).filter((c) => c.isNamed && c.type !== "comment");
+    const last = named2[named2.length - 1];
     if (!last) throw new ParseError("Empty statement");
     return rightmost(last);
   }
@@ -24602,7 +24687,7 @@ function commandParts(node2) {
   if (node2.type === "test_command") {
     const leaves = [];
     const collect = (n) => {
-      if (WORD_TYPES.has(n.type)) leaves.push({ kind: "word", node: n });
+      if (WORD_TYPES.has(n.type) || isTildeWord(n)) leaves.push({ kind: "word", node: n });
       else if (n.childCount === 0 || n.type === "test_operator")
         leaves.push({ kind: "literal", value: n.text });
       else kids(n).forEach(collect);
@@ -26177,13 +26262,20 @@ function noProfileContext(reason) {
 
 // src/hook/handler.ts
 var DEFAULT_DECIDE_TIMEOUT_MS = 1e3;
+var POST_GUIDANCE_KINDS = /* @__PURE__ */ new Set(["write", "edit"]);
 var SESSION_START_TIMEOUT_MS = 3e3;
 var MODULE_DOWNLOAD_TIMEOUT_MS = 2e3;
 var SIGN_IN_CHECK_MS = 1500;
 var HEARTBEAT_EVERY_MS = 10 * 6e4;
 var AFTER_DECIDE_MS = 300;
 function decideTimeoutMs(ctx, fallback = DEFAULT_DECIDE_TIMEOUT_MS) {
-  const wanted = configuredDecideTimeoutMs(ctx, fallback);
+  return insideDeadline(ctx, configuredDecideTimeoutMs(ctx, fallback));
+}
+var PYPI_DECIDE_TIMEOUT_MS = 3e3;
+function pypiDecideTimeoutMs(ctx, fallback = DEFAULT_DECIDE_TIMEOUT_MS) {
+  return insideDeadline(ctx, Math.max(configuredDecideTimeoutMs(ctx, fallback), PYPI_DECIDE_TIMEOUT_MS));
+}
+function insideDeadline(ctx, wanted) {
   if (ctx.deadlineAt === void 0) return wanted;
   return Math.max(1, Math.min(wanted, ctx.deadlineAt - Date.now() - AFTER_DECIDE_MS));
 }
@@ -26602,7 +26694,8 @@ async function onPreToolUse(ctx, d, payload) {
   } else {
     try {
       const body2 = event(ctx, d, payload, repo, profile2);
-      const decision2 = await decide(ctx, body2, decideTimeoutMs(ctx, d.decideTimeoutMs), login2);
+      const budget = localFallback === "needs_server" ? pypiDecideTimeoutMs(ctx, d.decideTimeoutMs) : decideTimeoutMs(ctx, d.decideTimeoutMs);
+      const decision2 = await decide(ctx, body2, budget, login2);
       return answer(decision2, { source: "remote", ...localFallback ? { localFallback } : {} });
     } catch (err2) {
       failure3 = err2;
@@ -26668,6 +26761,7 @@ async function onPostToolUse(ctx, d, payload) {
   });
   const login2 = loginForRepo(ctx, repo.key);
   noticeToolCall(ctx, { payload, tool: classified, harness: d.harness, repo, profile: profile2, login: login2 });
+  if (!POST_GUIDANCE_KINDS.has(classified.kind)) return void 0;
   if (!login2 || backingOff(ctx, readSession(ctx, payload.session_id))) return void 0;
   try {
     const body2 = event(ctx, d, payload, repo, profile2);
@@ -28340,8 +28434,8 @@ var PLUGIN_LAUNCH = "node ./bin/tempa-launch.mjs ";
 var NEEDS_QUOTING = /[\s"'`$&|;<>()*?!%^]/;
 var isObject4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function antigravityAppPaths(ctx, platform = process.platform) {
-  const named = ctx.env.TEMPA_ANTIGRAVITY_APP;
-  if (named !== void 0) return named ? [named] : [];
+  const named2 = ctx.env.TEMPA_ANTIGRAVITY_APP;
+  if (named2 !== void 0) return named2 ? [named2] : [];
   if (platform === "darwin")
     return ["/Applications/Antigravity.app", join36(ctx.home, "Applications", "Antigravity.app")];
   if (platform === "win32") {
@@ -28989,6 +29083,26 @@ var GEMINI_WRAPPER = {
   harness: "gemini-cli",
   script: GEMINI_OTEL_SCRIPT
 };
+function tempaOnPathCheck(env, platform) {
+  const name2 = "tempa on PATH";
+  const docs = docsLink("install", "the-cli-in-your-terminal-optional");
+  const found = onPath(env, "tempa", platform);
+  if (!found)
+    return {
+      name: name2,
+      status: "warn",
+      detail: "not found (the Claude Code plugin does not need it)",
+      fix: `/tempa:install-cli in Claude Code, or copy the plugin's scripts/tempa to ~/.local/bin (${docs})`
+    };
+  if (platform === "win32" && !extname(found))
+    return {
+      name: name2,
+      status: "warn",
+      detail: `${found} runs in Git Bash only: PowerShell and cmd need tempa.cmd`,
+      fix: `/tempa:install-cli in Claude Code, or copy the plugin's scripts/tempa.cmd next to it (${docs})`
+    };
+  return { name: name2, status: "pass", detail: found };
+}
 function harnessesCheck(harnesses) {
   const found = harnesses.filter((h) => h.found).map((h) => h.descriptor.name);
   return found.length ? { name: "Harnesses", status: "pass", detail: `found: ${found.join(", ")}` } : {
@@ -29291,16 +29405,7 @@ async function runChecks(ctx, deps) {
       fix: "Install Node.js 20 or newer (brew install node, or nvm install 22)"
     }
   );
-  const tempaOnPath = onPath(ctx.env, "tempa");
-  add(
-    tempaOnPath ? { name: "tempa on PATH", status: "pass", detail: tempaOnPath } : {
-      // The plugin runs the CLI it carries; a tempa on the PATH is only for the terminal.
-      name: "tempa on PATH",
-      status: "warn",
-      detail: "not found (the Claude Code plugin does not need it)",
-      fix: `/tempa:install-cli in Claude Code, or copy the plugin's scripts/tempa to ~/.local/bin (${docsLink("install", "the-cli-in-your-terminal-optional")})`
-    }
-  );
+  add(tempaOnPathCheck(ctx.env, ctx.platform));
   const harnesses = await detectHarnesses(ctx, deps.exec);
   add(harnessesCheck(harnesses));
   const others = harnesses.filter((h) => h.found && h.descriptor.id !== "claude-code");
@@ -29372,7 +29477,7 @@ async function runChecks(ctx, deps) {
   if (!cached2 || cached2.meta.endpoint !== endpoint) {
     add({ name: "Profile", status: "fail", detail: `no cached profile for ${where}`, fix: "tempa sync" });
   } else {
-    const keys = cachedDiscovery(ctx, endpoint)?.document.signing_keys ?? [];
+    const keys = pinnedKeys(ctx, endpoint) ?? cachedDiscovery(ctx, endpoint)?.document.signing_keys ?? [];
     let signatureError;
     try {
       verifyProfile(cached2.profile, keys);
@@ -30738,6 +30843,7 @@ async function login(ctx, args2) {
   if (becomesDefault) writeUserConfig(ctx, { ...readUserConfig(ctx), endpoint });
   await withCredentialsLock(ctx, () => saveCredentials(ctx, creds, { makeDefault: !wanted }));
   pinKeys(ctx, endpoint, discovery.signing_keys, true);
+  cacheDiscovery(ctx, endpoint, discovery);
   forgetRepoTenants(ctx);
   rememberRuntime(ctx);
   if (wanted && tenant !== wanted) {

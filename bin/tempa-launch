@@ -31,10 +31,19 @@ node_major() {
   "$1" -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p'
 }
 
+# `node -v` starts a process on every hook, so a node that passed is remembered in ~/.tempa/node-ok by its
+# listing: inode, size and time change when the binary is replaced, and a new one is asked again.
 usable_node() {
   [ -n "$1" ] && [ -f "$1" ] && [ -x "$1" ] || return 1
+  listing=$(ls -lLni "$1" 2>/dev/null) || listing=
+  remembered=
+  [ -r "$tempa_home/node-ok" ] && IFS= read -r remembered <"$tempa_home/node-ok"
+  [ -n "$listing" ] && [ "$listing" = "$remembered" ] && return 0
   major=$(node_major "$1")
-  [ -n "$major" ] && [ "$major" -ge 20 ]
+  [ -n "$major" ] && [ "$major" -ge 20 ] || return 1
+  [ -z "$listing" ] || (umask 077 && mkdir -p "$tempa_home" && printf '%s\n' "$listing" >"$tempa_home/node-ok.$$" &&
+    mv -f "$tempa_home/node-ok.$$" "$tempa_home/node-ok") 2>/dev/null
+  return 0
 }
 
 read_file() {
@@ -301,6 +310,11 @@ if [ -z "$node" ]; then
 fi
 cli=$(find_cli "$node") || explain "the tempa CLI was not found" "${1:-}"
 [ "$cli" != "$bundled" ] || remember_launcher
+# Node 22.1+ keeps the compiled CLI between hooks (older versions ignore it); yours wins when you set one.
+if [ -z "${NODE_COMPILE_CACHE+set}" ] && [ -z "${NODE_DISABLE_COMPILE_CACHE:-}" ]; then
+  NODE_COMPILE_CACHE=$tempa_home/compile-cache
+  export NODE_COMPILE_CACHE
+fi
 
 if [ "${1:-}" = "hook" ]; then
   # Claude Code treats any exit code other than 0 and 2 as a non-blocking error. If node itself fails (a

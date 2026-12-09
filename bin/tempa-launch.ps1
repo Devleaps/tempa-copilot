@@ -255,6 +255,10 @@ if (-not $node) {
 }
 $cli = Find-Cli
 if (-not $cli) { Exit-Explained 'the tempa CLI was not found' $harness }
+# Node 22.1+ keeps the compiled CLI between hooks (older versions ignore it); yours wins when you set one.
+if ($null -eq $env:NODE_COMPILE_CACHE -and -not $env:NODE_DISABLE_COMPILE_CACHE) {
+  $env:NODE_COMPILE_CACHE = Join-Path $tempaHome 'compile-cache'
+}
 
 if ($isHook) {
   # Claude Code treats any exit code other than 0 and 2 as a non-blocking error: Exit-Hook decides for a crash.
