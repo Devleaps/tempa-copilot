@@ -2,7 +2,7 @@
 
 The tempa CLI (`bin/tempa.mjs` in a plugin, `dist/tempa.js` in the npm package) contains the open source
 software listed below. Each component is licensed under its own licence, reproduced here in full, and is
-excluded from the Tempa licence (`LICENSE`).
+not covered by Tempa's EUPL-1.2 (`LICENSE`).
 
 | Package | Version | Licence |
 | ------- | ------- | ------- |

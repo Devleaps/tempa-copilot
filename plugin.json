@@ -1,14 +1,14 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tempa",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Your company's standards, skills, guardrails and shared context from Tempa in every coding session. Carries the tempa CLI.",
   "author": {
     "name": "Devleaps"
   },
   "homepage": "https://tempa.devleaps.nl/docs/install",
   "repository": "https://github.com/Devleaps/tempa-copilot",
-  "license": "UNLICENSED",
+  "license": "EUPL-1.2",
   "keywords": [
     "devleaps",
     "tempa",

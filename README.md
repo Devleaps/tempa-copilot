@@ -92,9 +92,9 @@ copilot plugin marketplace update devleaps && copilot plugin update tempa@devlea
 
 - Questions and support: https://tempa.devleaps.nl/contact, or your company's Tempa administrator.
 - Found a vulnerability? See [SECURITY.md](SECURITY.md); please do not open a public issue.
-- The plugin and the CLI are proprietary: you may use them with a Tempa subscription or a tenant provided by
-  Devleaps, and not modify or redistribute them. See [LICENSE](LICENSE).
-- The CLI contains open source components under their own licences, which the Tempa licence does not cover: see
+- The plugin and the CLI are open source under the European Union Public Licence 1.2 (EUPL-1.2), like the rest of
+  Tempa's core. See [LICENSE](LICENSE). The Tempa name and logo are trademarks of Devleaps and not part of it.
+- The CLI contains open source components under their own licences: see
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 This repository is release output, built from Tempa's own source on every release. Pull requests and issues are
