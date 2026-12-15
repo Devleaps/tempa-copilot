@@ -13752,7 +13752,7 @@ function credentialsFromTokens(ctx, tokens, base) {
 import { join as join4 } from "node:path";
 
 // src/version.ts
-var VERSION = true ? "0.1.12" : "0.0.0-dev";
+var VERSION = true ? "0.1.13" : "0.0.0-dev";
 
 // src/cli-version.ts
 var CLI_VERSION_HEADER = "x-tempa-cli-version";
@@ -16085,6 +16085,7 @@ var copilot = copilotCommand();
 
 // src/doctor.ts
 import { execFile as execFile3 } from "node:child_process";
+import { randomUUID as randomUUID2 } from "node:crypto";
 import { existsSync as existsSync13, readFileSync as readFileSync20 } from "node:fs";
 import { extname, join as join39 } from "node:path";
 
@@ -16227,8 +16228,8 @@ var HOOK_TIMEOUTS_MS = {
   "claude-code": {
     SessionStart: 15e3,
     UserPromptSubmit: 5e3,
-    PreToolUse: 5e3,
-    PostToolUse: 5e3,
+    PreToolUse: 1e4,
+    PostToolUse: 1e4,
     Stop: 5e3
   },
   codex: {
@@ -26261,7 +26262,7 @@ function noProfileContext(reason) {
 }
 
 // src/hook/handler.ts
-var DEFAULT_DECIDE_TIMEOUT_MS = 1e3;
+var DEFAULT_DECIDE_TIMEOUT_MS = 3e3;
 var POST_GUIDANCE_KINDS = /* @__PURE__ */ new Set(["write", "edit"]);
 var SESSION_START_TIMEOUT_MS = 3e3;
 var MODULE_DOWNLOAD_TIMEOUT_MS = 2e3;
@@ -29389,6 +29390,48 @@ function cliVersionCheck(discovery, remembered2, version2) {
     return { name: name2, status: "warn", detail: `${detail}: an update is available`, fix };
   return { name: name2, status: "pass", detail: discovery || remembered2 ? `${detail}, supported` : version2 };
 }
+var DECIDE_WARN_SHARE = 0.7;
+async function probeDecide(ctx, repo, login2, claudeVersion) {
+  const body2 = {
+    type: "tool.pre",
+    harness: "claude-code",
+    harness_version: claudeVersion ?? "unknown",
+    session_id: `tempa-doctor-${randomUUID2()}`,
+    cwd: repo.dir,
+    repo: repo.repo,
+    timestamp: new Date(ctx.now()).toISOString(),
+    tool: { name: "Read", kind: "read", input: { file_path: join39(repo.dir, "README.md") } }
+  };
+  const started = performance.now();
+  try {
+    await decide(ctx, body2, 1e4, login2);
+    return { decideMs: performance.now() - started };
+  } catch (err2) {
+    return { error: err2.message };
+  }
+}
+function decisionLatencyCheck(probe, budgetMs) {
+  const name2 = "Decision latency";
+  const first = Math.round(probe.firstRequestMs);
+  const fix = `Raise "decide_timeout_ms" in ~/.tempa/config.json (or TEMPA_DECIDE_TIMEOUT_MS), and check for a proxy, VPN or TLS inspection between this device and the control plane`;
+  if ("error" in probe) {
+    return {
+      name: name2,
+      status: "warn",
+      detail: `/v1/decide did not answer (${probe.error}); hooks use the cached profile's offline rules`,
+      fix
+    };
+  }
+  const slowest = Math.max(probe.firstRequestMs, probe.decideMs);
+  const detail = `first request ${first} ms (new connection), /v1/decide ${Math.round(probe.decideMs)} ms; a hook waits ${budgetMs} ms`;
+  if (slowest >= budgetMs) {
+    return { name: name2, status: "fail", detail: `${detail}: hooks fall back to the offline rules`, fix };
+  }
+  if (slowest >= budgetMs * DECIDE_WARN_SHARE) {
+    return { name: name2, status: "warn", detail: `${detail}: close to the limit`, fix };
+  }
+  return { name: name2, status: "pass", detail };
+}
 async function runChecks(ctx, deps) {
   const results = [];
   const add = (r) => results.push(r);
@@ -29422,7 +29465,9 @@ async function runChecks(ctx, deps) {
   }
   for (const h of others) results.push(...await otherHarnessChecks(ctx, deps, h));
   const { endpoint } = resolveEndpoint(ctx);
+  const loginStarted = performance.now();
   const login2 = await loginStatus(ctx);
+  const firstRequestMs = performance.now() - loginStarted;
   if (login2.state === "logged-in") {
     add({
       name: "Login",
@@ -29511,6 +29556,15 @@ async function runChecks(ctx, deps) {
     }
     if (!signatureError && !isExpired(ctx, cached2.profile))
       add(await localEvaluationCheck(ctx, cached2.profile));
+  }
+  if (login2.state === "logged-in") {
+    const probe = await probeDecide(ctx, repo, repoLogin, claudeVersion);
+    add(
+      decisionLatencyCheck(
+        { firstRequestMs, ...probe },
+        decideTimeoutMs(ctx, CLAUDE_CODE_HOOK.decideTimeoutMs)
+      )
+    );
   }
   if (!repo.git) {
     add({ name: "Rendered files", status: "pass", detail: "not a git repo: nothing is rendered here" });
