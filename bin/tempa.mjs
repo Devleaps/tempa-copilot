@@ -13752,7 +13752,7 @@ function credentialsFromTokens(ctx, tokens, base) {
 import { join as join4 } from "node:path";
 
 // src/version.ts
-var VERSION = true ? "0.1.13" : "0.0.0-dev";
+var VERSION = true ? "0.1.14" : "0.0.0-dev";
 
 // src/cli-version.ts
 var CLI_VERSION_HEADER = "x-tempa-cli-version";
@@ -13819,7 +13819,7 @@ function updateCommand(harness) {
     case "gemini-cli":
       return "gemini extensions update tempa";
     case "antigravity":
-      return "agy plugin install https://github.com/Devleaps/tempa/tree/plugin-release-antigravity";
+      return "agy plugin install https://github.com/Devleaps/tempa-antigravity";
     default:
       return "claude plugin marketplace update devleaps && claude plugin update tempa@devleaps";
   }
@@ -28246,6 +28246,9 @@ var HarnessNotSupported = class extends Error {
 var PLUGIN_ID = "tempa@devleaps";
 var CLAUDE_CODE_PLUGIN_REPO = "Devleaps/tempa-claude-code";
 var COPILOT_PLUGIN_REPO = "Devleaps/tempa-copilot";
+var CODEX_PLUGIN_REPO = "Devleaps/tempa-codex";
+var GEMINI_PLUGIN_REPO = "Devleaps/tempa-gemini-cli";
+var ANTIGRAVITY_PLUGIN_REPO = "Devleaps/tempa-antigravity";
 var home = (ctx, envVar, folder) => ctx.env[envVar] || join35(ctx.home, folder);
 var copilotHome = (ctx) => home(ctx, "COPILOT_HOME", ".copilot");
 var copilotPluginDir = (ctx) => join35(copilotHome(ctx), "installed-plugins", "devleaps", "tempa");
@@ -28263,24 +28266,20 @@ function codexPluginDir(ctx) {
 }
 var geminiHome = (ctx) => join35(ctx.home, ".gemini");
 var geminiExtensionDir = (ctx) => join35(geminiHome(ctx), "extensions", "tempa");
-var GEMINI_RELEASE_BRANCH = "plugin-release-gemini-cli";
 var GEMINI_INSTALL = [
   "gemini",
   "extensions",
   "install",
-  "https://github.com/Devleaps/tempa",
-  "--ref",
-  GEMINI_RELEASE_BRANCH,
+  `https://github.com/${GEMINI_PLUGIN_REPO}`,
   "--consent"
 ];
 var antigravityConfigDir = (ctx) => join35(home(ctx, "GEMINI_HOME", ".gemini"), "config");
 var antigravityPluginDir = (ctx) => join35(antigravityConfigDir(ctx), "plugins", "tempa");
-var ANTIGRAVITY_RELEASE_BRANCH = "plugin-release-antigravity";
 var ANTIGRAVITY_INSTALL = [
   "agy",
   "plugin",
   "install",
-  `https://github.com/Devleaps/tempa/tree/${ANTIGRAVITY_RELEASE_BRANCH}`
+  `https://github.com/${ANTIGRAVITY_PLUGIN_REPO}`
 ];
 async function claudePluginInstalled(ctx, exec) {
   const config3 = claudeConfig(ctx);
@@ -28327,7 +28326,7 @@ var INSTALLS = {
     configDir: codexHome,
     // `codex plugin add` installs without the /plugins screen (Codex CLI 0.157).
     install: [
-      ["codex", "plugin", "marketplace", "add", "Devleaps/tempa"],
+      ["codex", "plugin", "marketplace", "add", CODEX_PLUGIN_REPO],
       ["codex", "plugin", "add", PLUGIN_ID]
     ],
     // Hooks that are not managed run only once trusted.
@@ -28337,27 +28336,25 @@ var INSTALLS = {
   "gemini-cli": {
     binary: "gemini",
     configDir: geminiHome,
-    // From the release branch, by git clone. --consent: `tempa setup --yes` cannot answer Gemini's
-    // prompts (the install's own, and whether to clone when the repo has no GitHub release by that name).
+    // From the plugin repository, by git clone. --consent: `tempa setup --yes` cannot answer Gemini's
+    // prompts (the install's own, and how to install from a github.com repository).
     install: [[...GEMINI_INSTALL]],
     pluginInstalled: async (ctx) => existsSync11(join35(geminiExtensionDir(ctx), "gemini-extension.json"))
   },
   antigravity: {
     binary: "agy",
     configDir: antigravityConfigDir,
-    // A GitHub subpath with the release branch. The App installs the same folder; its marketplace does
-    // not list Tempa.
+    // The plugin repository. The App installs the same folder; its marketplace does not list Tempa.
     install: [[...ANTIGRAVITY_INSTALL]],
-    // Without `agy` (the App or the IDE alone): the release branch cloned into the plugins folder they read.
+    // Without `agy` (the App or the IDE alone): the plugin repository cloned into the plugins folder they read
+    //.
     installWithoutBinary: (ctx) => [
       [
         "git",
         "clone",
-        "--branch",
-        ANTIGRAVITY_RELEASE_BRANCH,
         "--depth",
         "1",
-        "https://github.com/Devleaps/tempa.git",
+        `https://github.com/${ANTIGRAVITY_PLUGIN_REPO}.git`,
         antigravityPluginDir(ctx)
       ]
     ],
@@ -30728,7 +30725,7 @@ function lockdownCodex(ctx, args2, tempaPath, out2) {
   const files = codexLockdownPack({
     tempaPath,
     ...windows ? { tempaPathWindows: windows } : {},
-    marketplaceUrl: "https://github.com/Devleaps/tempa.git",
+    marketplaceUrl: `https://github.com/${CODEX_PLUGIN_REPO}.git`,
     marketplace: "devleaps",
     strictMarketplaces: args2.options["strict-marketplaces"] === true,
     onlyTempaMcp: args2.options["only-tempa-mcp"] === true
@@ -30834,7 +30831,7 @@ function lockdownGemini(ctx, args2, tempaPath, out2) {
   const files = geminiLockdownPack({
     tempaPath,
     tempaPathWindows: stringOption(args2, "tempa-path-windows"),
-    extensionSource: "https://github.com/Devleaps/tempa",
+    extensionSource: `https://github.com/${GEMINI_PLUGIN_REPO}`,
     onlyTempaMcp: args2.options["only-tempa-mcp"] === true,
     strictExtensions: args2.options["strict-extensions"] === true
   });
